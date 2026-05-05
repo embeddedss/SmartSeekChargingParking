@@ -29,6 +29,9 @@
 #include "./MALLOC/malloc.h"
 #include "freertos_demo.h"
 
+#include "SR04.h"
+#include "DHT11.h"
+
 
 int main(void)
 {
@@ -39,12 +42,9 @@ int main(void)
     usmart_dev.init(84);                /* 初始化USMART */
     led_init();                         /* 初始化LED */
     lcd_init();                         /* 初始化LCD */
-    key_init();                         /* 初始化按键 */
-    sram_init();                        /* SRAM初始化 */
-    
-    my_mem_init(SRAMIN);                /* 初始化内部SRAM内存池 */
-    my_mem_init(SRAMEX);                /* 初始化外部SRAM内存池 */
-    my_mem_init(SRAMCCM);               /* 初始化内部CCM内存池 */
-
+    key_init();                         //放着，当引脚时钟初始化用了
+    /* 初始化 DHT11(AHT20) I2C 传感器 */
+    DHT11_Init();
+    MX_TIM2_Init();
     freertos_demo();                    /* 创建lwIP的任务函数 */
 }

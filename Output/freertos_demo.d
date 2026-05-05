@@ -106,3 +106,5 @@
 ..\..\output\freertos_demo.o: ..\..\Middlewares\FreeRTOS\include\task.h
 ..\..\output\freertos_demo.o: ..\..\Middlewares\FreeRTOS\include\list.h
 ..\..\output\freertos_demo.o: ..\..\Middlewares\FreeRTOS\include\queue.h
+..\..\output\freertos_demo.o: ..\..\Drivers\BSP\SR04.h
+..\..\output\freertos_demo.o: ..\..\Drivers\BSP\DHT11.h

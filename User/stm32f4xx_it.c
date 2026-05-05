@@ -170,3 +170,9 @@ void SysTick_Handler(void)
   */
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/
+extern TIM_HandleTypeDef htim2;
+void TIM2_IRQHandler(void)
+{
+    HAL_TIM_IRQHandler(&htim2);
+}
+

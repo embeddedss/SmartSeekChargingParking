@@ -94,3 +94,5 @@
 ..\..\output\main.o: ..\..\Drivers\./BSP/SRAM/sram.h
 ..\..\output\main.o: ..\..\Middlewares\./MALLOC/malloc.h
 ..\..\output\main.o: ..\..\User\freertos_demo.h
+..\..\output\main.o: ..\..\Drivers\BSP\SR04.h
+..\..\output\main.o: ..\..\Drivers\BSP\DHT11.h

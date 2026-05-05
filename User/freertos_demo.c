@@ -34,6 +34,9 @@
 #include "task.h"
 #include "queue.h"
 
+#include "SR04.h"
+#include "DHT11.h"
+
 
 /******************************************************************************************************/
 /*FreeRTOS配置*/
@@ -66,7 +69,7 @@ void led_task(void *pvParameters);          /* 任务函数 */
  * 包括: 任务句柄 任务优先级 堆栈大小 创建任务
  */
 #define KEY_TASK_PRIO           11          /* 任务优先级 */
-#define KEY_STK_SIZE            128         /* 任务堆栈大小 */
+#define KEY_STK_SIZE            512         /* 任务堆栈大小 */
 TaskHandle_t KEYTask_Handler;               /* 任务句柄 */
 void key_task(void *pvParameters);          /* 任务函数 */
 
@@ -253,19 +256,37 @@ void lwip_demo_task(void *pvParameters)
 void key_task(void *pvParameters)
 {
     pvParameters = pvParameters;
-    
-    uint8_t key;
-  
-    while (1)
-    {
-        key = key_scan(0);
 
-        if (KEY0_PRES ==key)
+    for(;;)
+    {
+        char display_buf[32]; // 用于存放转换后的字符串
+        float temp, humi;
+        
+        // 1. DHT11 测量
+        if (DHT11_Read_Data(&temp, &humi) == DHT11_OK)
         {
-            g_lwip_send_flag |= LWIP_SEND_DATA; /* 标记LWIP有数据要发送 */
+            // 格式化温度：显示为 "Temp: 25.4 C"
+            sprintf(display_buf, "Temp: %.1f C ", temp); 
+            lcd_show_string(5, 210, 200, 16, 16, display_buf, BLUE);
+            
+            // 格式化湿度：显示为 "Humi: 60.2 %%"
+            sprintf(display_buf, "Humi: %.1f %% ", humi);
+            lcd_show_string(5, 240, 200, 16, 16, display_buf, BLUE);
+        }
+
+        // 2. SR04 测量
+        float distance = 0;
+        distance = Get_Distance();
+        float averageDistance = Better_Filter(distance);
+        if (averageDistance > 0) 
+        {
+            // 格式化距离：显示为 "Dist: 120.5 cm"
+            sprintf(display_buf, "Dist: %.1f cm  ", averageDistance);
+            lcd_show_string(5, 270, 200, 16, 16, display_buf, RED);
+            // printf("averageDistance = %f\n", averageDistance);
         }
         
-        vTaskDelay(10);
+        vTaskDelay(300); // 采样间隔建议长一点，SR04 和 DHT11 都不适合飞速刷新
     }
 }
 
