@@ -121,7 +121,7 @@ float Get_Distance(void)
     return distance;
 }
 
-#define WINDOW_SIZE 8  // 窗口大小，建议 5-10 之间
+#define WINDOW_SIZE 5  // 窗口大小，建议 5-10 之间
 float Better_Filter(float new_sample)
 {
     static float buffer[WINDOW_SIZE];
@@ -153,4 +153,66 @@ float Better_Filter(float new_sample)
     }
     
     return final_sum / (WINDOW_SIZE - 2);
+}
+
+//舵机程序
+TIM_HandleTypeDef htim1;
+void MX_TIM1_PWM_Init(void)
+{
+    TIM_OC_InitTypeDef sConfigOC = {0};
+
+    htim1.Instance = TIM1;
+    /* 修正：TIM1 属于 APB2(168MHz)，所以预分频要设为 168-1 才能得到 1MHz 计数频率 */
+    htim1.Init.Prescaler = 168 - 1;          // 168MHz / 168 = 1MHz (1us/tick)
+    htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
+    htim1.Init.Period = 20000 - 1;         // 20000us = 20ms
+    htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    htim1.Init.RepetitionCounter = 0;      // TIM1 是高级定时器，建议显式清零此项
+    HAL_TIM_PWM_Init(&htim1);
+
+    sConfigOC.OCMode = TIM_OCMODE_PWM1;
+    sConfigOC.Pulse = 500;                 // 0.5ms -> 0°
+    sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+    sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH; // 高级定时器相关配置
+    sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+    sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
+    sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+    HAL_TIM_PWM_ConfigChannel(&htim1, &sConfigOC, TIM_CHANNEL_1);
+
+    /* 对于 TIM1 高级定时器，Start 内部会自动使能 MOE(主输出使能) */
+    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1); 
+}
+
+void HAL_TIM_PWM_MspInit(TIM_HandleTypeDef *htim)
+{
+    if(htim->Instance == TIM1)  // 判断是不是 TIM1 在调用我
+    {
+        /* 1. 开启时钟 */
+        __HAL_RCC_TIM1_CLK_ENABLE();
+        __HAL_RCC_GPIOA_CLK_ENABLE();
+
+        /* 2. 配置引脚 */
+        GPIO_InitTypeDef GPIO_InitStruct = {0};
+        GPIO_InitStruct.Pin = GPIO_PIN_8;             // 比如 PA8
+        GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;       // 复用推挽输出
+        GPIO_InitStruct.Pull = GPIO_NOPULL;
+        GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+        GPIO_InitStruct.Alternate = GPIO_AF1_TIM1;    // 关联到 TIM1
+        HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+    }
+}
+
+/**
+ * @brief 设置舵机角度
+ * @param angle: 0 到 180
+ */
+void Set_Servo_Angle(float angle)
+{
+    if (angle > 180) angle = 180;
+    if (angle < 0) angle = 0;
+
+    // 映射公式：CCR = 500 + (angle / 180.0) * (2500 - 500)
+    uint32_t compare_value = (uint32_t)(500 + (angle * 2000.0f / 180.0f));
+    
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, compare_value);
 }

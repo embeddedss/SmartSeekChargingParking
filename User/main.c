@@ -46,5 +46,7 @@ int main(void)
     /* 初始化 DHT11(AHT20) I2C 传感器 */
     DHT11_Init();
     MX_TIM2_Init();
+    MX_TIM1_PWM_Init();
+    
     freertos_demo();                    /* 创建lwIP的任务函数 */
 }

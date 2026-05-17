@@ -37,6 +37,17 @@
 #include "SR04.h"
 #include "DHT11.h"
 
+//存放新建的结构体类型和实例化对象start
+typedef struct _measureNetData
+{
+    uint8_t temp;
+    uint8_t humi;
+    uint8_t distance;
+    uint8_t currentAngle;
+}measureNetData_t;
+measureNetData_t measureNetData;
+
+//end
 
 /******************************************************************************************************/
 /*FreeRTOS配置*/
@@ -76,8 +87,16 @@ void key_task(void *pvParameters);          /* 任务函数 */
 /* DISPLAY_TASK 任务 配置
  * 包括: 任务句柄 任务优先级 堆栈大小 创建任务
  */
+#define QUERY_PARKING_SPACE_TASK_PRIO       12          /* 任务优先级 */
+#define QUERY_PARKING_SPACE_TASK_STK_SIZE        512         /* 任务堆栈大小 */
+TaskHandle_t queryParkingSpaceTask_Handler;           /* 任务句柄 */
+void queryParkingSpace_task(void *pvParameters);      /* 任务函数 */
+
+/* DISPLAY_TASK 任务 配置
+ * 包括: 任务句柄 任务优先级 堆栈大小 创建任务
+ */
 #define DISPLAY_TASK_PRIO       12          /* 任务优先级 */
-#define DISPLAY_STK_SIZE        512         /* 任务堆栈大小 */
+#define DISPLAY_STK_SIZE        256         /* 任务堆栈大小 */
 TaskHandle_t DISPLAYTask_Handler;           /* 任务句柄 */
 void display_task(void *pvParameters);      /* 任务函数 */
 
@@ -226,6 +245,14 @@ void start_task(void *pvParameters)
                 (UBaseType_t    )DISPLAY_TASK_PRIO,
                 (TaskHandle_t*  )&DISPLAYTask_Handler);
 
+    /* 显示任务 */
+    xTaskCreate((TaskFunction_t )queryParkingSpace_task,
+                (const char*    )"queryParkingSpace_task",
+                (uint16_t       )QUERY_PARKING_SPACE_TASK_STK_SIZE,
+                (void*          )NULL,
+                (UBaseType_t    )QUERY_PARKING_SPACE_TASK_PRIO,
+                (TaskHandle_t*  )&queryParkingSpaceTask_Handler);
+
     vTaskDelete(StartTask_Handler); /* 删除开始任务 */
     taskEXIT_CRITICAL();            /* 退出临界区 */
     
@@ -253,39 +280,54 @@ void lwip_demo_task(void *pvParameters)
  * @param       pvParameters : 传入参数(未用到)
  * @retval      无
  */
+extern char *g_lwip_demo_sendbuf;
+extern uint8_t g_lwip_send_flag;
+static uint8_t neaData[4];
 void key_task(void *pvParameters)
 {
     pvParameters = pvParameters;
-
+    
     for(;;)
     {
         char display_buf[32]; // 用于存放转换后的字符串
-        float temp, humi;
+        float temp1, humi1;
         
         // 1. DHT11 测量
-        if (DHT11_Read_Data(&temp, &humi) == DHT11_OK)
+        if (DHT11_Read_Data(&temp1, &humi1) == DHT11_OK)
         {
             // 格式化温度：显示为 "Temp: 25.4 C"
-            sprintf(display_buf, "Temp: %.1f C ", temp); 
-            lcd_show_string(5, 210, 200, 16, 16, display_buf, BLUE);
+            sprintf(display_buf, "Temp: %.1f C ", temp1); 
+            lcd_show_string(5, 410, 200, 16, 16, display_buf, BLUE);
+
+            measureNetData.temp = (uint8_t)temp1;
+            neaData[0] = (uint8_t)temp1;
             
             // 格式化湿度：显示为 "Humi: 60.2 %%"
-            sprintf(display_buf, "Humi: %.1f %% ", humi);
-            lcd_show_string(5, 240, 200, 16, 16, display_buf, BLUE);
+            sprintf(display_buf, "Humi: %.1f %% ", humi1);
+            lcd_show_string(5, 440, 200, 16, 16, display_buf, BLUE);
+            measureNetData.humi = (uint8_t)humi1;
+            neaData[1] = (uint8_t)humi1;
         }
 
         // 2. SR04 测量
-        float distance = 0;
-        distance = Get_Distance();
-        float averageDistance = Better_Filter(distance);
+        float distance1 = 0;
+        distance1 = Get_Distance();
+        float averageDistance = Better_Filter(distance1);
         if (averageDistance > 0) 
         {
             // 格式化距离：显示为 "Dist: 120.5 cm"
             sprintf(display_buf, "Dist: %.1f cm  ", averageDistance);
-            lcd_show_string(5, 270, 200, 16, 16, display_buf, RED);
+            lcd_show_string(5, 470, 200, 16, 16, display_buf, RED);
+            measureNetData.distance = (uint8_t)distance1;
+            neaData[2] = (uint8_t)averageDistance;
             // printf("averageDistance = %f\n", averageDistance);
         }
-        
+
+        neaData[3] = 90;
+
+        g_lwip_demo_sendbuf = (char *)neaData;
+        g_lwip_send_flag |= LWIP_SEND_DATA;
+
         vTaskDelay(300); // 采样间隔建议长一点，SR04 和 DHT11 都不适合飞速刷新
     }
 }
@@ -335,5 +377,62 @@ void display_task(void *pvParameters)
         myfree(SRAMIN,buffer);          /*释放内存 */
         
         vTaskDelay(5);
+    }
+}
+
+typedef enum{
+    PARK_IDLE,
+    PARK_BUSY,
+    PARK_MAINTAIN,
+}ParkState_e;
+
+typedef struct _masterPark{
+    ParkState_e state;
+    uint8_t parkingSeq;
+    uint8_t sr04Angle;
+}masterPark_t;
+
+masterPark_t g_masterPark[5] = {
+    {PARK_IDLE, 0, 0},
+    {PARK_IDLE, 1, 45},
+    {PARK_IDLE, 2, 90},
+    {PARK_IDLE, 3, 135},
+    {PARK_IDLE, 4, 180},
+};
+
+void scanExitPark(masterPark_t* park)
+{
+    Set_Servo_Angle(park->sr04Angle);    // 0 45 90 135 180;
+    vTaskDelay(2000);
+    if(measureNetData.distance < 20) //cm
+    {
+        park->state = PARK_BUSY;
+    }
+    else
+    {
+        park->state = PARK_IDLE;
+    }
+}
+
+void queryParkingSpace_task(void *pvParameters)
+{
+    printf("queryParkingSpace_task\n");
+    int scanParkSeq = 0;
+    for(;;)
+    {
+        vTaskDelay(200);
+        // scanExitPark(&g_masterPark[scanParkSeq]);
+        scanParkSeq++;
+        if(scanParkSeq == 5)
+        {
+            scanParkSeq = 0;
+            for(int i=0; i<5; i++)
+            {
+                if(g_masterPark[i].state == PARK_IDLE)
+                {
+                    printf("The %d Park Num is IDLE\n", g_masterPark[i].parkingSeq);
+                }
+            }
+        }
     }
 }

@@ -103,8 +103,8 @@ void lwip_demo(void)
             {
                 if ((g_lwip_send_flag & LWIP_SEND_DATA) == LWIP_SEND_DATA) /* 有数据要发送 */
                 {
-                    err = netconn_write(newconn ,g_lwip_demo_sendbuf,strlen((char*)g_lwip_demo_sendbuf),NETCONN_COPY); /* 发送g_lwip_demo_sendbuf中的数据 */
-
+                    // err = netconn_write(newconn ,g_lwip_demo_sendbuf,strlen((char*)g_lwip_demo_sendbuf),NETCONN_COPY); /* 发送g_lwip_demo_sendbuf中的数据 */
+                    err = netconn_write(newconn, g_lwip_demo_sendbuf, 4, NETCONN_COPY);
                     if(err != ERR_OK)
                     {
                         printf("发送失败\r\n");
